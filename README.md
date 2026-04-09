@@ -21,12 +21,6 @@ A balancer is *throughput unlimited* if, for any subset of inputs and any subset
 └── requirements.txt
 ```
 
-## Current Status
-
-- The balancer examples can be tested from `main.py`.
-- The blueprint decoder can currently parse blueprint entities into an intermediate grid.
-- Flow-network construction from blueprint strings is the main intended use case, but that part is not finished yet.
-
 ## Requirements
 
 - Python 3
