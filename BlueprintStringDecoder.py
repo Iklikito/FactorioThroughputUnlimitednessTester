@@ -7,7 +7,7 @@ from EntityType import EntityType
 from Direction import Direction
 from collections import deque
 
-class BluePrintStringDecoder:
+class BlueprintStringDecoder:
     def entity_list(self, blueprint_string):
         decoded = base64.b64decode(blueprint_string[1:])
         decompressed = zlib.decompress(decoded)
@@ -34,26 +34,56 @@ class BluePrintStringDecoder:
             grid[row_index][col_index] = (EntityType.belt, direction)
 
         elif name == "express-splitter":
-            if direction.is_vertical():
+            if   direction == Direction.UP:
                 row_index_left_cell  = floor(relative_y)
                 row_index_right_cell = floor(relative_y)
                 col_index_left_cell  = floor(relative_x - 0.5)
                 col_index_right_cell = floor(relative_x + 0.5)
 
-                grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
-                grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
-
-            elif direction.is_horizontal():
+            elif direction == Direction.RIGHT:
                 row_index_left_cell  = floor(relative_y - 0.5)
                 row_index_right_cell = floor(relative_y + 0.5)
                 col_index_left_cell  = floor(relative_x)
                 col_index_right_cell = floor(relative_x)
 
-                grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
-                grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
+            elif direction == Direction.LEFT:
+                row_index_left_cell  = floor(relative_y + 0.5)
+                row_index_right_cell = floor(relative_y - 0.5)
+                col_index_left_cell  = floor(relative_x)
+                col_index_right_cell = floor(relative_x)
+
+            elif direction == Direction.DOWN:
+                row_index_left_cell  = floor(relative_y)
+                row_index_right_cell = floor(relative_y)
+                col_index_left_cell  = floor(relative_x + 0.5)
+                col_index_right_cell = floor(relative_x - 0.5)
 
             else:
-                raise ValueError("Something went wrong. Splitter direction is invalid.")
+                raise ValueError("Could not place the splitter at " + str(relative_x) + ", " + str(relative_y) + " due to unrecognizable direction.")
+
+            grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
+            grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
+            
+            #if direction.is_vertical():
+            #    row_index_left_cell  = floor(relative_y)
+            #    row_index_right_cell = floor(relative_y)
+            #    col_index_left_cell  = floor(relative_x - 0.5)
+            #    col_index_right_cell = floor(relative_x + 0.5)
+
+            #    grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
+            #    grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
+
+            #elif direction.is_horizontal():
+            #    row_index_left_cell  = floor(relative_y - 0.5)
+            #    row_index_right_cell = floor(relative_y + 0.5)
+            #    col_index_left_cell  = floor(relative_x)
+            #    col_index_right_cell = floor(relative_x)
+
+            #    grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
+            #    grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
+
+            #else:
+            #    raise ValueError("Something went wrong. Could not place the splitter.")
 
         elif name == "express-underground-belt":
             row_index = floor(relative_y)
@@ -78,18 +108,19 @@ class BluePrintStringDecoder:
 
         return blueprint_grid
 
-    def coordinate_to_node(self, balancer_grid):
-        coordinate_to_node = {}
-        
+    def map_inputs(self, coordinate_to_node, balancer_grid):
         input_count = 0
-        for column_index, (entity_type, direction) in enumerate(balancer_grid[-1]):
-            if entity_type == EntityType.belt and direction == Direction.UP:
-                input_count += 1
-                node_label = "s"+str(input_count)
-                coordinate_to_node[(len(balancer_grid)-1, column_index)] = node_label
-            else:
-                raise ValueError("Make sure bottom row contains only belts facing up.")
-
+        for column_index, cell in enumerate(balancer_grid[-1]):
+            if cell != None:
+                entity_type, direction = cell
+                if entity_type == EntityType.belt and direction == Direction.UP:
+                    input_count += 1
+                    node_label = "s"+str(input_count)
+                    coordinate_to_node[(len(balancer_grid)-1, column_index)] = node_label
+                else:
+                    raise ValueError("Make sure bottom row contains only belts facing up.")
+                
+    def map_splitters(self, coordinate_to_node, balancer_grid):
         splitter_count = 0
         for row_index, row in enumerate(balancer_grid):
             for column_index, cell in enumerate(row):
@@ -100,19 +131,39 @@ class BluePrintStringDecoder:
                         node_label = "v" + str(splitter_count)
                         coordinate_to_node[(row_index, column_index)] = node_label
 
+    def map_outsputs(self, coordinate_to_node, balancer_grid):
         output_count = 0
-        for column_index, (entity_type, direction) in enumerate(balancer_grid[0]):
-            if entity_type == EntityType.belt and direction == Direction.UP:
-                output_count += 1
-                node_label = "t"+str(output_count)
-                coordinate_to_node[(0, column_index)] = node_label
-            else:
-                raise ValueError("Make sure bottom row contains only belts facing up.")
+        for column_index, cell in enumerate(balancer_grid[0]):
+            if cell != None:
+                entity_type, direction = cell
+                if entity_type == EntityType.belt and direction == Direction.UP:
+                    output_count += 1
+                    node_label = "t"+str(output_count)
+                    coordinate_to_node[(0, column_index)] = node_label
+                else:
+                    raise ValueError("Make sure bottom row contains only belts facing up.")
+
+    def coordinate_to_node(self, balancer_grid):
+        coordinate_to_node = {}
+        
+        self.map_inputs(coordinate_to_node, balancer_grid)
+        self.map_splitters(coordinate_to_node, balancer_grid)
+        self.map_outsputs(coordinate_to_node, balancer_grid)
             
         return coordinate_to_node
 
+    def is_in_bounds(self, row_index, column_index, grid):
+        return row_index < 0 or row_index >= len(grid) or column_index < 0 or column_index >= len(grid[0])
+
     def move_along(self, row_index, column_index, grid):
-        entity_type, direction = grid[row_index][column_index]
+        if self.is_in_bounds(row_index, column_index, grid):
+            raise ValueError("Moved out of bounds during tracing.")
+        
+        cell = grid[row_index][column_index]
+        if cell is None:
+            raise ValueError("One of the paths leads to the ground")
+
+        entity_type, direction = cell
         direction_vector = direction.vector()
 
         while entity_type not in [EntityType.splitter_left, EntityType.splitter_right] and row_index != 0:
@@ -195,8 +246,10 @@ class BluePrintStringDecoder:
 
         return balancer_network
 
-blueprint_string_decoder = BluePrintStringDecoder()
-example_blueprint_string = "0eJyll91u4jAQhV/FmqtdyUGJSUqbx6jYq6pChsyCJWNH/qFQxLuvIGqW3cRNHC4NzPGZGX8ec4a19FgboRyUZ6jQboyondAKSljujPbbXe1d4pUUe+GwIj+Wv36SNZdcbdBYwuUHP1lSG30QFZLfXkri2rgZIa+49ZKb+xCDRCt5IlvPDVcOsSJOhyTIxw4V4VISoWrvLNHmttLe3ZZXNe+EFJ9YzYCC2GhloXw7gxVbxeU1LXeqEUo4COM8l0BB8f31g+YXSQ4XCkJVeIQyu9CJkSwqcnkXOb+8U0DlhBPYWL8tTivl92s0UGZtNB5rg9YmznBla21cskbpgEKtrWjadoYjlEk6KyicoEzyWXG5OvtPksVLZgOS82jJIcU8WnEo7aKjaGspnEPTl3AjNe+XenqggqxfctGR9KpCszXaq2qw01dR+nXuGjygZ5PniBJ8X4GXCXZj3Wbp9FMVqHI2AadWMwtoTuApvdekUAmDm+b7p74duniF+5Y2wmnA7ANcdbyyvg26mI1uWqjAD+CWjvLchW90B0N17qI22nOoDFOYa31m98zdxmkfciweuYFCsHjigr3rY4N16Rt/E40syvTpFmgli6ewPR2Bm43FjLf0W6UuboODMjAlWDxYQ2nGj7CQty5Oo3sQegXF09PyGZKMx2dIMX5c/ZP2OwXhcA/l3d8HCpKvUUIJ+SpfOb/6evEDhQMa29y8z1m+eGGLIs/mRVr8fQPnlz/KqzOA"
+blueprint_string_decoder = BlueprintStringDecoder()
+
+# 2x6 non-TU
+example_blueprint_string = "0eJylltuOwiAQht9lrqkp9KDLq2yMaZVsSJA2gEZj+u6b2tQ1Fkqne9kD/z8zzMfwgFpdRGukdsAfII+NtsC/H2Dlj65U/87dWwEcrtK4S6WAgK7O/Yvhj4RBR0Dqk7gBpx1BrCzfVrJuT0BoJ50UQwDPh/tBX861MMDpa7W4tUZYmzhTads2xiW1UA4ItI2VTja6t74BT7JNQeAOPKGboiNwkkYch++sj/PDgOEN6GjANkXnkczwkiwimf9Dkvoli4mkbZV0ThhfyrNSJT66NJLwFi0ZU9wh8p1P9wsdW6xjaIqWjHUMxZMT6xiKZyXMYukzWEHO6JB+GuQ+gxUcvVJIA1WZgrT8BJlE7S3LlK8ZVMddTBcITymLngGhKkzxWn4GhDTxoMUk2RS02CkQUsLzFd5172Ca0hYONbDpXl08ZDEEGB4rFLZsBWKjwbJLwIoJRt8MfJL4CfZCd1nMeOJGOgIjg+F5SyKSGYa3dK6e2fp5tmj2ZPjhFumAbD1onoj3BKQTZ+BvN3cCqqqFAg7sUB7qSlX6+CzsVRg7NM6O5tsvti1ymhVp8XfxLrpf35D9nA=="
 
 print("\nInput string:", example_blueprint_string, "\n")
 
