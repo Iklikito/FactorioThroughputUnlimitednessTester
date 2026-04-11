@@ -3,25 +3,23 @@ import networkx as nx
 class BalancerTester:
     def test_input_output(self, balancer, input_subset, output_subset, source="s", sink="t"):
         G = balancer.copy()
-        # Remove edges from source not in input_subset
+        
         for node in balancer.successors(source):
             if node not in input_subset:
                 if G.has_edge(source, node):
                     G.remove_edge(source, node)
-        # Remove edges to sink not in output_subset
+                    
         for node in balancer.predecessors(sink):
             if node not in output_subset:
                 if G.has_edge(node, sink):
                     G.remove_edge(node, sink)
 
-        # Compute max flow
         flow_value, flow_dict = nx.maximum_flow(G, source, sink)
         expected_flow = min(len(input_subset), len(output_subset))
 
         if flow_value == expected_flow:
-            return True, None  # TU condition satisfied
+            return True, None
         else:
-            # Compute min cut for this failing subset
             cut_value, (reachable, non_reachable) = nx.minimum_cut(G, source, sink)
             min_cut_edges = [(u, v) for u in reachable for v in G[u] if v in non_reachable]
             return False, min_cut_edges

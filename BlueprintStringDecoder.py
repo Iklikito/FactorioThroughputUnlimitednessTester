@@ -169,7 +169,7 @@ class BlueprintStringDecoder:
         exit_row_index, exit_column_index = next_row_index, next_column_index
         return exit_row_index, exit_column_index
 
-    def make_a_step(self, row_index, column_index, entity_type, direction, grid):
+    def make_a_step(self, row_index, column_index, entity_type, direction, previous_direction, grid):
         direction_vector = direction.vector()
         
         if entity_type == EntityType.belt:
@@ -177,9 +177,12 @@ class BlueprintStringDecoder:
             column_index += direction_vector[1]
 
         elif entity_type == EntityType.underground_belt:
-            exit_row_index, exit_column_index = self.find_underground_belt_exit(row_index, column_index, direction, grid)
-            row_index    = exit_row_index    + direction_vector[0]
-            column_index = exit_column_index + direction_vector[1]
+            if previous_direction == direction:
+                exit_row_index, exit_column_index = self.find_underground_belt_exit(row_index, column_index, direction, grid)
+                row_index    = exit_row_index    + direction_vector[0]
+                column_index = exit_column_index + direction_vector[1]
+            else:
+                raise ValueError("Make sure there is no side loading for underground belts.")
 
         else:
             raise ValueError("...")
@@ -207,8 +210,9 @@ class BlueprintStringDecoder:
                     break
                 return None
 
+            temp = previous_direction
             previous_direction = direction
-            row_index, column_index = self.make_a_step(row_index, column_index, entity_type, direction, grid)
+            row_index, column_index = self.make_a_step(row_index, column_index, entity_type, direction, temp, grid)
 
         if entity_type == EntityType.splitter_right:
             row_index    -= direction_vector[1]
@@ -264,29 +268,7 @@ class BlueprintStringDecoder:
         coordinate_to_node = self.coordinate_to_node(balancer_grid)
         balancer_network = nx.DiGraph()
 
-        print("Coordinate to node dictionary:")
-        print(coordinate_to_node)
-        print()
-        
-        print("Balancer grid:")
-        for row in balancer_grid:
-            print(row)
-        print()
-
         for row_index, column_index in coordinate_to_node:
             self.connect_to_next_nodes(row_index, column_index, balancer_grid, coordinate_to_node, balancer_network)
 
         return balancer_network
-
-blueprint_string_decoder = BlueprintStringDecoder()
-
-# 2x8 TU
-example_blueprint_string = "0eNql0ttqwzAMBuB30bVScrBL4lcZZSStGIJEMbY6WoLffU5zsTGyjdFL2/yfJOQFhvFKPrAouAX4PEsE97JA5Dfpx/VO+onAAd18oBiL6EdWpQAJgeVCN3BVwl8CGnqJfg5aDDTql1idTggkysq0FX0c7q9ynYZcwFX4h4Xg55jjs6x1M1mYpjtYhHsONweb1sa+oTX+ONEOZ6oNMxlDuHCg8/be7tDN/+hyo+1+n+ap4c0+ap9Cjyuad8ZKUyY+fw7CO4X4CNlj3Zmus60p69K0KX0AUADLLg=="
-
-print("\nInput string:", example_blueprint_string, "\n")
-
-balancer_network = blueprint_string_decoder.balancer_network(example_blueprint_string)
-
-print("=============================\n")
-print("Balancer network:")
-print(balancer_network.edges())
