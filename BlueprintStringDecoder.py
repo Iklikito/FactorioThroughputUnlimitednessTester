@@ -8,12 +8,13 @@ from Direction import Direction
 from collections import deque
 
 class BlueprintStringDecoder:
-    def entity_list(self, blueprint_string):
+    def entity_list_and_version(self, blueprint_string):
         decoded = base64.b64decode(blueprint_string[1:])
         decompressed = zlib.decompress(decoded)
         blueprint_json = json.loads(decompressed)
         blueprint_entities = blueprint_json["blueprint"]["entities"]
-        return blueprint_entities
+        version = blueprint_json["blueprint"]["version"]
+        return blueprint_entities, version
 
     def coordinate_bounds(self, entity_list):
         min_x, max_x, min_y, max_y = float('inf'), float('-inf'), float('inf'), float('-inf')
@@ -63,27 +64,6 @@ class BlueprintStringDecoder:
 
             grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
             grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
-            
-            #if direction.is_vertical():
-            #    row_index_left_cell  = floor(relative_y)
-            #    row_index_right_cell = floor(relative_y)
-            #    col_index_left_cell  = floor(relative_x - 0.5)
-            #    col_index_right_cell = floor(relative_x + 0.5)
-
-            #    grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
-            #    grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
-
-            #elif direction.is_horizontal():
-            #    row_index_left_cell  = floor(relative_y - 0.5)
-            #    row_index_right_cell = floor(relative_y + 0.5)
-            #    col_index_left_cell  = floor(relative_x)
-            #    col_index_right_cell = floor(relative_x)
-
-            #    grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
-            #    grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
-
-            #else:
-            #    raise ValueError("Something went wrong. Could not place the splitter.")
 
         elif name == "express-underground-belt":
             row_index = floor(relative_y)
@@ -94,16 +74,19 @@ class BlueprintStringDecoder:
             raise ValueError("Cannot recognize the entity.")
 
     def blueprint_grid(self, blueprint_string):
-        blueprint_entities = self.entity_list(blueprint_string)
+        blueprint_entities, version = self.entity_list_and_version(blueprint_string)
 
         min_x, max_x, min_y, max_y = self.coordinate_bounds(blueprint_entities)
         blueprint_grid = [[None for _ in range(int(max_x - min_x) + 1)] for _ in range(int(max_y - min_y) + 1)]
+        
+        version_major = version >> 48
+        direction_conversion_factor = 4 if version_major >= 2 else 2
         
         for entity in blueprint_entities:
             x, y = entity["position"]["x"], entity["position"]["y"]
             relative_x, relative_y = x - min_x, y - min_y
             name = entity["name"]
-            direction = Direction(entity.get("direction", 0)//2)
+            direction = Direction(entity.get("direction", 0)//direction_conversion_factor)
             self.place_entity_on_grid(blueprint_grid, relative_x, relative_y, name, direction)
 
         return blueprint_grid
@@ -152,11 +135,11 @@ class BlueprintStringDecoder:
             
         return coordinate_to_node
 
-    def is_in_bounds(self, row_index, column_index, grid):
+    def is_out_of_bounds(self, row_index, column_index, grid):
         return row_index < 0 or row_index >= len(grid) or column_index < 0 or column_index >= len(grid[0])
 
     def move_along(self, row_index, column_index, grid):
-        if self.is_in_bounds(row_index, column_index, grid):
+        if self.is_out_of_bounds(row_index, column_index, grid):
             raise ValueError("Moved out of bounds during tracing.")
         
         cell = grid[row_index][column_index]
@@ -248,8 +231,8 @@ class BlueprintStringDecoder:
 
 blueprint_string_decoder = BlueprintStringDecoder()
 
-# 2x6 non-TU
-example_blueprint_string = "0eJylltuOwiAQht9lrqkp9KDLq2yMaZVsSJA2gEZj+u6b2tQ1Fkqne9kD/z8zzMfwgFpdRGukdsAfII+NtsC/H2Dlj65U/87dWwEcrtK4S6WAgK7O/Yvhj4RBR0Dqk7gBpx1BrCzfVrJuT0BoJ50UQwDPh/tBX861MMDpa7W4tUZYmzhTads2xiW1UA4ItI2VTja6t74BT7JNQeAOPKGboiNwkkYch++sj/PDgOEN6GjANkXnkczwkiwimf9Dkvoli4mkbZV0ThhfyrNSJT66NJLwFi0ZU9wh8p1P9wsdW6xjaIqWjHUMxZMT6xiKZyXMYukzWEHO6JB+GuQ+gxUcvVJIA1WZgrT8BJlE7S3LlK8ZVMddTBcITymLngGhKkzxWn4GhDTxoMUk2RS02CkQUsLzFd5172Ca0hYONbDpXl08ZDEEGB4rFLZsBWKjwbJLwIoJRt8MfJL4CfZCd1nMeOJGOgIjg+F5SyKSGYa3dK6e2fp5tmj2ZPjhFumAbD1onoj3BKQTZ+BvN3cCqqqFAg7sUB7qSlX6+CzsVRg7NM6O5tsvti1ymhVp8XfxLrpf35D9nA=="
+# 2x7 non-TU
+example_blueprint_string = "0eNqll+uOgjAQhd9lflfTKwKvstlsvDSmCRZSykZjePctmr0pBez8Mhr6zZnTnrFcYVd1unHGeiivYPa1baF8u0JrjnZbDb/Z7UlDCfrcON22K++2tm1q51c7XXnoCRh70GcoWU8mlrVNZbzX7s8C3r8T0NYbb/S96O3L5cN2p114smRkpjiBpm7D8toOFQNyJZVcKwIXKAVdq36Q9ADlKVD1DWUBSuBgnN7fn5AjJQRKNxvXLVOgfMYMRaL7NIYTkwqzFIViRuEmBUpnoPlrbbPJtosUhWxGIaMJVJnPUdlLjctisnGWEiVZzGkUr23OT27E/2AyPgaXqPTziGSFoorHmZKP1chQ+Y8p3yQNABGh5agJwB99GN/CAjUR+JIBzmnSgIjYwhlqQkS2juPSF6MK1FGWi9yViQlfwlaomKiIK8/h68Idxh1dHT4XHG315AsBf2kGoLFNN1yjnotuUGmSkVZy1GGMGVSkGUQXGFR3PuKQoKhREHFIvPYnqfg0DRfTiN9CoKhy0aQVuCtnFpGuUAfwRg3vDcbrU0D8vr0Q+NSuvS1SGS9kUahcUk5l3vdfqaI/Lg=="
 
 print("\nInput string:", example_blueprint_string, "\n")
 
