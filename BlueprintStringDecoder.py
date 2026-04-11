@@ -5,7 +5,6 @@ from math import floor
 import networkx as nx
 from EntityType import EntityType
 from Direction import Direction
-from collections import deque
 
 class BlueprintStringDecoder:
     def entity_list_and_version(self, blueprint_string):
@@ -21,10 +20,21 @@ class BlueprintStringDecoder:
         
         for entity in entity_list:
             x, y = entity["position"]["x"], entity["position"]["y"]
-            min_x = min(min_x, x)
-            max_x = max(max_x, x)
-            min_y = min(min_y, y)
-            max_y = max(max_y, y)
+            if int(x) == x:
+                left_x  = x - 0.5
+                right_x = x + 0.5
+            else:
+                left_x = right_x = x
+            if int(y) == y:
+                upper_y = y + 0.5
+                lower_y = y - 0.5
+            else:
+                upper_y = lower_y = y
+
+            min_x = min(min_x, left_x)
+            max_x = max(max_x, right_x)
+            min_y = min(min_y, lower_y)
+            max_y = max(max_y, upper_y)
 
         return min_x, max_x, min_y, max_y
 
@@ -47,17 +57,17 @@ class BlueprintStringDecoder:
                 col_index_left_cell  = floor(relative_x)
                 col_index_right_cell = floor(relative_x)
 
-            elif direction == Direction.LEFT:
-                row_index_left_cell  = floor(relative_y + 0.5)
-                row_index_right_cell = floor(relative_y - 0.5)
-                col_index_left_cell  = floor(relative_x)
-                col_index_right_cell = floor(relative_x)
-
             elif direction == Direction.DOWN:
                 row_index_left_cell  = floor(relative_y)
                 row_index_right_cell = floor(relative_y)
                 col_index_left_cell  = floor(relative_x + 0.5)
                 col_index_right_cell = floor(relative_x - 0.5)
+
+            elif direction == Direction.LEFT:
+                row_index_left_cell  = floor(relative_y + 0.5)
+                row_index_right_cell = floor(relative_y - 0.5)
+                col_index_left_cell  = floor(relative_x)
+                col_index_right_cell = floor(relative_x)
 
             else:
                 raise ValueError("Could not place the splitter at " + str(relative_x) + ", " + str(relative_y) + " due to unrecognizable direction.")
@@ -138,39 +148,67 @@ class BlueprintStringDecoder:
     def is_out_of_bounds(self, row_index, column_index, grid):
         return row_index < 0 or row_index >= len(grid) or column_index < 0 or column_index >= len(grid[0])
 
-    def move_along(self, row_index, column_index, grid):
-        if self.is_out_of_bounds(row_index, column_index, grid):
-            raise ValueError("Moved out of bounds during tracing.")
-        
-        cell = grid[row_index][column_index]
-        if cell is None:
-            raise ValueError("One of the paths leads to the ground")
-
-        entity_type, direction = cell
+    def find_underground_belt_exit(self, row_index, column_index, direction, grid):
+        next_row_index    = row_index
+        next_column_index = column_index
         direction_vector = direction.vector()
 
-        while entity_type not in [EntityType.splitter_left, EntityType.splitter_right] and row_index != 0:
-            if entity_type == EntityType.belt:
-                row_index    += direction_vector[0]
-                column_index += direction_vector[1]
-
-            elif entity_type == EntityType.underground_belt:
-                next_row_index    = row_index    + direction_vector[0]
-                next_column_index = column_index + direction_vector[1]
-                next_entity_type, next_direction = grid[next_row_index][next_column_index]
-                while (next_entity_type != EntityType.underground_belt or next_direction != direction):
-                    next_row_index    += direction_vector[0]
-                    next_column_index += direction_vector[1]
-                    next_entity_type, next_direction = grid[next_row_index][next_column_index]
-               
-                row_index    = next_row_index    + direction_vector[0]
-                column_index = next_column_index + direction_vector[1]
-
-            else:
-                raise ValueError("...")
+        found_exit = False
+        while not found_exit:
+            next_row_index    += direction_vector[0]
+            next_column_index += direction_vector[1]
+            if self.is_out_of_bounds(next_row_index, next_column_index, grid):
+                raise ValueError("Moved out of bounds during tracing.")
             
-            entity_type, direction = grid[row_index][column_index]
+            cell = grid[next_row_index][next_column_index]
+            if cell is None: continue
+            next_entity_type, next_direction = cell
+            
+            found_exit = next_entity_type == EntityType.underground_belt and next_direction == direction
+
+        exit_row_index, exit_column_index = next_row_index, next_column_index
+        return exit_row_index, exit_column_index
+
+    def make_a_step(self, row_index, column_index, entity_type, direction, grid):
+        direction_vector = direction.vector()
+        
+        if entity_type == EntityType.belt:
+            row_index    += direction_vector[0]
+            column_index += direction_vector[1]
+
+        elif entity_type == EntityType.underground_belt:
+            exit_row_index, exit_column_index = self.find_underground_belt_exit(row_index, column_index, direction, grid)
+            row_index    = exit_row_index    + direction_vector[0]
+            column_index = exit_column_index + direction_vector[1]
+
+        else:
+            raise ValueError("...")
+        
+        return row_index, column_index
+
+    def move_along(self, row_index, column_index, previous_direction, grid):
+        if self.is_out_of_bounds(row_index, column_index, grid):
+            raise ValueError("Moved out of bounds during tracing.")
+
+        while True:
+            cell = grid[row_index][column_index]
+            if cell is None:
+                return None
+            entity_type, direction = cell
             direction_vector = direction.vector()
+
+            found_splitter = entity_type in [EntityType.splitter_left, EntityType.splitter_right]
+            found_output   = row_index == 0
+            
+            if found_output:
+                break
+            if found_splitter:
+                if direction == previous_direction:
+                    break
+                return None
+
+            previous_direction = direction
+            row_index, column_index = self.make_a_step(row_index, column_index, entity_type, direction, grid)
 
         if entity_type == EntityType.splitter_right:
             row_index    -= direction_vector[1]
@@ -188,24 +226,35 @@ class BlueprintStringDecoder:
                 network.add_edge(node_label, "t", capacity=1)
 
             elif row_index == len(grid)-1:
-                next_row_index, next_column_index = self.move_along(row_index+direction_vector[0], column_index+direction_vector[1], grid)
-                next_node_label = coord_to_node[(next_row_index, next_column_index)]
-                network.add_edge("s", node_label, capacity=1)
-                network.add_edge(node_label, next_node_label, capacity=1)
+                next_position = self.move_along(row_index+direction_vector[0], column_index+direction_vector[1], direction, grid)
+                if next_position is not None:
+                    next_row_index, next_column_index = next_position
+                    next_node_label = coord_to_node[(next_row_index, next_column_index)]
+                    network.add_edge("s", node_label, capacity=1)
+                    network.add_edge(node_label, next_node_label, capacity=1)
 
             else:
                 raise ValueError("...")
 
         elif entity_type == EntityType.splitter_left:
-            next_row_index_left , next_column_index_left  = self.move_along(row_index+direction_vector[0]                    , column_index+direction_vector[1]                    , grid)
-            next_row_index_right, next_column_index_right = self.move_along(row_index+direction_vector[0]+direction_vector[1], column_index+direction_vector[1]-direction_vector[0], grid)
+            next_position_left  = self.move_along(row_index+direction_vector[0]                    , column_index+direction_vector[1]                    , direction, grid)
+            next_position_right = self.move_along(row_index+direction_vector[0]+direction_vector[1], column_index+direction_vector[1]-direction_vector[0], direction, grid)
 
-            next_node_label_left  = coord_to_node[(next_row_index_left , next_column_index_left)]
-            next_node_label_right = coord_to_node[(next_row_index_right, next_column_index_right)]
+            if next_position_left is not None:
+                next_row_index_left , next_column_index_left  = next_position_left
+                next_node_label_left  = coord_to_node[(next_row_index_left , next_column_index_left)]
 
-            network.add_edge(node_label, next_node_label_left, capacity=1)
-            if next_node_label_right != next_node_label_left:
-                network.add_edge(node_label, next_node_label_right, capacity=1)
+            if next_position_right is not None:
+                next_row_index_right, next_column_index_right = next_position_right
+                next_node_label_right = coord_to_node[(next_row_index_right, next_column_index_right)]
+
+            if next_position_left != next_position_right:
+                if next_position_left is not None:
+                    network.add_edge(node_label, next_node_label_left , capacity=1)
+                if next_position_right is not None:
+                    network.add_edge(node_label, next_node_label_right, capacity=1)
+            elif next_position_left is not None:
+                network.add_edge(node_label, next_node_label_left, capacity=2)
 
         else:
             raise ValueError("...")
@@ -231,8 +280,8 @@ class BlueprintStringDecoder:
 
 blueprint_string_decoder = BlueprintStringDecoder()
 
-# 2x7 non-TU
-example_blueprint_string = "0eNqll+uOgjAQhd9lflfTKwKvstlsvDSmCRZSykZjePctmr0pBez8Mhr6zZnTnrFcYVd1unHGeiivYPa1baF8u0JrjnZbDb/Z7UlDCfrcON22K++2tm1q51c7XXnoCRh70GcoWU8mlrVNZbzX7s8C3r8T0NYbb/S96O3L5cN2p114smRkpjiBpm7D8toOFQNyJZVcKwIXKAVdq36Q9ADlKVD1DWUBSuBgnN7fn5AjJQRKNxvXLVOgfMYMRaL7NIYTkwqzFIViRuEmBUpnoPlrbbPJtosUhWxGIaMJVJnPUdlLjctisnGWEiVZzGkUr23OT27E/2AyPgaXqPTziGSFoorHmZKP1chQ+Y8p3yQNABGh5agJwB99GN/CAjUR+JIBzmnSgIjYwhlqQkS2juPSF6MK1FGWi9yViQlfwlaomKiIK8/h68Idxh1dHT4XHG315AsBf2kGoLFNN1yjnotuUGmSkVZy1GGMGVSkGUQXGFR3PuKQoKhREHFIvPYnqfg0DRfTiN9CoKhy0aQVuCtnFpGuUAfwRg3vDcbrU0D8vr0Q+NSuvS1SGS9kUahcUk5l3vdfqaI/Lg=="
+# 2x8 TU
+example_blueprint_string = "0eNql0ttqwzAMBuB30bVScrBL4lcZZSStGIJEMbY6WoLffU5zsTGyjdFL2/yfJOQFhvFKPrAouAX4PEsE97JA5Dfpx/VO+onAAd18oBiL6EdWpQAJgeVCN3BVwl8CGnqJfg5aDDTql1idTggkysq0FX0c7q9ynYZcwFX4h4Xg55jjs6x1M1mYpjtYhHsONweb1sa+oTX+ONEOZ6oNMxlDuHCg8/be7tDN/+hyo+1+n+ap4c0+ap9Cjyuad8ZKUyY+fw7CO4X4CNlj3Zmus60p69K0KX0AUADLLg=="
 
 print("\nInput string:", example_blueprint_string, "\n")
 
