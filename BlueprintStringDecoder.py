@@ -5,6 +5,7 @@ from math import floor
 import networkx as nx
 from EntityType import EntityType
 from Direction import Direction
+from LogisticLevel import LogisticLevel
 
 class BlueprintStringDecoder:
     def entity_list_and_version(self, blueprint_string):
@@ -39,12 +40,12 @@ class BlueprintStringDecoder:
         return min_x, max_x, min_y, max_y
 
     def place_entity_on_grid(self, grid, relative_x, relative_y, name, direction):
-        if name == "express-transport-belt":
+        if name.endswith("transport-belt"):
             row_index = floor(relative_y)
             col_index = floor(relative_x)
             grid[row_index][col_index] = (EntityType.belt, direction)
 
-        elif name == "express-splitter":
+        elif name.endswith("splitter"):
             if   direction == Direction.UP:
                 row_index_left_cell  = floor(relative_y)
                 row_index_right_cell = floor(relative_y)
@@ -75,13 +76,23 @@ class BlueprintStringDecoder:
             grid[row_index_left_cell ][col_index_left_cell ] = (EntityType.splitter_left , direction)
             grid[row_index_right_cell][col_index_right_cell] = (EntityType.splitter_right, direction)
 
-        elif name == "express-underground-belt":
+        elif name.endswith("underground-belt"):
             row_index = floor(relative_y)
             col_index = floor(relative_x)
             grid[row_index][col_index] = (EntityType.underground_belt, direction)
 
         else:
-            raise ValueError("Cannot recognize the entity.")
+            raise ValueError("Cannot recognize the entity at " + str(relative_x) + ", " + str(relative_y) + ".")
+
+    def update_logistic_levels_set(self, name, logistic_levels_set):
+        if name.startswith("express"):
+            logistic_levels_set.add(LogisticLevel.blue)
+
+        elif name.startswith("fast"):
+            logistic_levels_set.add(LogisticLevel.red)
+
+        else:
+            logistic_levels_set.add(LogisticLevel.yellow)
 
     def blueprint_grid(self, blueprint_string):
         blueprint_entities, version = self.entity_list_and_version(blueprint_string)
@@ -91,6 +102,8 @@ class BlueprintStringDecoder:
         
         version_major = version >> 48
         direction_conversion_factor = 4 if version_major >= 2 else 2
+
+        logistic_levels_set = set()
         
         for entity in blueprint_entities:
             x, y = entity["position"]["x"], entity["position"]["y"]
@@ -98,6 +111,10 @@ class BlueprintStringDecoder:
             name = entity["name"]
             direction = Direction(entity.get("direction", 0)//direction_conversion_factor)
             self.place_entity_on_grid(blueprint_grid, relative_x, relative_y, name, direction)
+            self.update_logistic_levels_set(name, logistic_levels_set)
+
+        if len(logistic_levels_set) > 1:
+            raise ValueError("Make sure all belts, underground belts and splitters are of the same logistic level (yellow, red, or blue)")
 
         return blueprint_grid
 
